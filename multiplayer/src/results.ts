@@ -19,7 +19,7 @@ export interface MatchSummary {
   /** Unique per match. A Custom Game rematch gets a new one; the room code stays the same. */
   matchId: string;
   /** How the match was made. */
-  mode: "quick_match" | "custom";
+  mode: "quick_match" | "custom" | "party";
   /** The room code, for custom games only. */
   roomCode?: string;
   /** Session id of the winner, or null for a draw. */

@@ -68,6 +68,22 @@ describe("Supabase result sink", () => {
     assert.strictEqual(body.p_room_code, "K7M2Q");
   });
 
+  it("does not call Supabase for Party matches or groups of three or more", async () => {
+    const { calls, fetchFn } = fakeFetch();
+    const sink = supabaseResultSink("https://example.supabase.co", "secret", fetchFn);
+    await sink.save(summary({ mode: "party" }));
+    await sink.save(summary({
+      mode: "custom",
+      results: {
+        s1: { wpm: 62, accuracy: 95, correct: 100, typed: 105, errors: 0 },
+        s2: { wpm: 48, accuracy: 88, correct: 80, typed: 91, errors: 2 },
+        s3: { wpm: 40, accuracy: 80, correct: 70, typed: 80, errors: 2 },
+      },
+      accounts: { s1: "user-a", s2: "user-b", s3: "user-c" },
+    }));
+    assert.strictEqual(calls.length, 0);
+  });
+
   it("does not call Supabase when a player has no account id", async () => {
     const { calls, fetchFn } = fakeFetch();
     await supabaseResultSink("https://example.supabase.co", "secret", fetchFn)

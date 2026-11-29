@@ -97,9 +97,9 @@ describe("Quick Match", () => {
     b.room.send("progress", { typed: 5, correct: 5 });
 
     const seenByB = await waitFor(b.log, "opponent_progress");
-    assert.deepStrictEqual(seenByB, { typed: 8, correct: 7 });
+    assert.deepStrictEqual(seenByB, { from: a.room.sessionId, typed: 8, correct: 7 });
     const seenByA = await waitFor(a.log, "opponent_progress");
-    assert.deepStrictEqual(seenByA, { typed: 5, correct: 5 });
+    assert.deepStrictEqual(seenByA, { from: b.room.sessionId, typed: 5, correct: 5 });
     assert.strictEqual(count(a.log, "opponent_progress"), 1, "a never gets its own progress back");
 
     const resultA = await waitFor(a.log, "match_result");
@@ -173,7 +173,7 @@ describe("Quick Match", () => {
     await waitFor(b.log, "opponent_progress");
     await sleep(300);
     const progress = b.log.filter((e) => e.type === "opponent_progress").map((e) => e.data);
-    assert.deepStrictEqual(progress, [{ typed: 6, correct: 6 }]);
+    assert.deepStrictEqual(progress, [{ from: a.room.sessionId, typed: 6, correct: 6 }]);
   });
 
   it("calls it a draw when both players finish level", async () => {
@@ -207,7 +207,26 @@ describe("Quick Match", () => {
     await waitFor(b.log, "opponent_progress");
     await sleep(300);
     const progress = b.log.filter((e) => e.type === "opponent_progress").map((e) => e.data);
-    assert.deepStrictEqual(progress, [{ typed: 6, correct: 6 }]);
+    assert.deepStrictEqual(progress, [{ from: a.room.sessionId, typed: 6, correct: 6 }]);
+  });
+
+  it("ends a 1v1 right away when a player reports a speed no human can type, and that player forfeits", async () => {
+    const old = process.env.MAX_CHARS_PER_SECOND;
+    process.env.MAX_CHARS_PER_SECOND = "0"; // at most 10 characters in the first instant
+    try {
+      const a = await joinQuickMatch(colyseus);
+      const b = await joinQuickMatch(colyseus);
+      await waitFor(a.log, "go");
+      await waitFor(b.log, "go");
+
+      a.room.send("progress", { typed: 40, correct: 40 }); // inside the text, but impossibly fast
+      const result = await waitFor(b.log, "match_result");
+      assert.strictEqual(result.winner, b.room.sessionId);
+      assert.deepStrictEqual(result.ranking, [b.room.sessionId, a.room.sessionId]);
+      assert.strictEqual(result.results[a.room.sessionId].wpm, 0);
+    } finally {
+      if (old === undefined) delete process.env.MAX_CHARS_PER_SECOND; else process.env.MAX_CHARS_PER_SECOND = old;
+    }
   });
 
   it("relays wordResults to the opponent and ignores invalid ones", async () => {
@@ -224,7 +243,7 @@ describe("Quick Match", () => {
     await waitFor(b.log, "opponent_progress");
     await sleep(300);
     const progress = b.log.filter((e) => e.type === "opponent_progress").map((e) => e.data);
-    assert.deepStrictEqual(progress, [{ typed: 6, correct: 5, wordResults: "gr" }]);
+    assert.deepStrictEqual(progress, [{ from: a.room.sessionId, typed: 6, correct: 5, wordResults: "gr" }]);
   });
 
   it("relays emotes to both players, and ignores ids that are not in the list, bad messages and spam (P43)", async () => {
@@ -299,7 +318,7 @@ describe("Quick Match", () => {
 
   it("tells a player the server can do typed chat, and relays typed chat only after the results (P43)", async () => {
     const a = await joinQuickMatch(colyseus);
-    assert.deepStrictEqual(await waitFor(a.log, "features"), { chat: true });
+    assert.deepStrictEqual(await waitFor(a.log, "features"), { chat: true, color: true });
     const b = await joinQuickMatch(colyseus);
     await waitFor(a.log, "countdown");
     a.room.send("chat", { text: "hi" }); // countdown

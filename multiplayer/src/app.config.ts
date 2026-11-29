@@ -9,6 +9,7 @@ import {
 } from "colyseus";
 import { QuickMatchRoom } from "./rooms/QuickMatchRoom.js";
 import { CustomGameRoom } from "./rooms/CustomGameRoom.js";
+import { PartyRoom } from "./rooms/PartyRoom.js";
 import { allowLookup, codeStatus } from "./rooms/roomCodes.js";
 import { assertAuthConfig, authRequired } from "./auth.js";
 import { setResultSink } from "./results.js";
@@ -38,6 +39,7 @@ const server = defineServer({
     my_room: defineRoom(MyRoom),
     quick_match: defineRoom(QuickMatchRoom),
     custom_game: defineRoom(CustomGameRoom),
+    party: defineRoom(PartyRoom),
   },
 
   /**
