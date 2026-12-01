@@ -36,6 +36,11 @@ export class PartyRoom extends MatchRoom {
     return true;
   }
 
+  /** Strangers in a Party can tell each other apart in the race: each player gets a color (and a member's pattern), like Custom Game. */
+  protected usesColors() {
+    return true;
+  }
+
   onCreate(options: any) {
     this.readSettings();
     this.maxClients = this.config.partyMaxPlayers;

@@ -74,7 +74,7 @@ See `DOCUMENT_CONFIGURATION.md`: `CUSTOM_MAX_PLAYERS`, `PARTY_MAX_PLAYERS`, `PAR
 
 ## Highlight color and member patterns
 
-Custom Game rooms give each player a highlight color (orange, purple, blue, teal, green, pink, red or gold) that everyone in the room sees. The client only shows them when the room has more than two players. Quick Match and Party have no colors (`color`, `pattern` and `accent` are `null`).
+Custom Game rooms give each player a highlight color (orange, purple, blue, teal, green, pink, red or gold) that everyone in the room sees. The client only shows them when the room has more than two players. A public Party and a Quick Match give colors too (and a member's pattern); a Party lets players change theirs in the lobby, a Quick Match uses the one picked on the Account page.
 
 - **Members first.** A member (a player with an account, from the signed token) gets the color they asked for. Two members may have the same color. A guest gets the color they asked for only if nobody has it, otherwise the first free one, so a guest never takes a color from a member. A guest can't switch to a color somebody else has; a member can, and a guest who had it is moved.
 - **Patterns (members only).** A member can also have a `pattern` (`dots`, `stripes`, `diagonal`, `checks`) drawn over their color, with marks in an `accent` color (any highlight color, `black` or `white`). A guest's pattern and accent are ignored, and a guest can't claim to be a member: with sign-in on, membership comes only from the token. With sign-in off (local development and tests) the client's `member: true` join option is accepted so patterns can be tried locally.

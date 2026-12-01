@@ -215,13 +215,18 @@ describe("Group lobby", () => {
       assert.deepStrictEqual([changed.players[1].accent, changed.players[3].pattern], ["teal", null]);
     });
 
-    it("has no colors in a Party", async () => {
+    it("gives every player in a Party their own color, and lets them change it in the lobby", async () => {
       const a = await joinParty({ color: "purple" });
-      const lobby = await lobbyWhere(a.log, (l) => l.players.length === 1);
-      assert.strictEqual(lobby.players[0].color, null);
-      a.room.send("color", { color: "teal" });
-      await sleep(200);
-      assert.strictEqual(last(a.log, "lobby").players[0].color, null);
+      const b = await joinParty({ color: "purple" });
+      const lobby = await lobbyWhere(a.log, (l) => l.players.length === 2);
+      const [first, second] = lobby.players;
+      assert.strictEqual(first.color, "purple");
+      assert.ok(second.color && second.color !== "purple", "the second guest gets another color");
+      assert.deepStrictEqual((await waitFor(a.log, "features")), { chat: true, color: true });
+
+      b.room.send("color", { color: "teal" });
+      const changed = await lobbyWhere(a.log, (l) => l.players[1].color === "teal");
+      assert.strictEqual(changed.players[1].color, "teal");
     });
 
     it("keeps the colors fixed once the race has started", async () => {
