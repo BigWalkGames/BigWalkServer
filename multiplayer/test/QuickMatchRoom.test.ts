@@ -30,8 +30,8 @@ type Logged = { type: string; data: any };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Joins Quick Match and records every event the server sends. */
-async function joinQuickMatch(colyseus: ColyseusTestServer<any>) {
-  const room = await colyseus.sdk.joinOrCreate("quick_match");
+async function joinQuickMatch(colyseus: ColyseusTestServer<any>, options?: Record<string, unknown>) {
+  const room = await colyseus.sdk.joinOrCreate("quick_match", options);
   const log: Logged[] = [];
   for (const type of EVENTS) {
     room.onMessage(type, (data: any) => log.push({ type, data }));
@@ -404,5 +404,34 @@ describe("Quick Match", () => {
     assert.notStrictEqual(c.room.roomId, a.room.roomId);
     await sleep(300);
     assert.strictEqual(count(c.log, "match_found"), 0, "c is still waiting for an opponent");
+  });
+
+  // Skill-based matchmaking: the client sends its skill `band`; only the same band shares a room.
+  it("pairs players who ask for the same skill band, and keeps different bands apart", async () => {
+    const a = await joinQuickMatch(colyseus, { band: 2 });
+    const far = await joinQuickMatch(colyseus, { band: 5 });
+    const b = await joinQuickMatch(colyseus, { band: 2 });
+
+    assert.strictEqual(a.room.roomId, b.room.roomId, "same band: same room");
+    assert.notStrictEqual(far.room.roomId, a.room.roomId, "other band: its own room");
+    await waitFor(a.log, "match_found");
+    await sleep(300);
+    assert.strictEqual(count(far.log, "match_found"), 0, "the other band keeps waiting");
+  });
+
+  it("lets a player step into a waiting room of a nearby band (what widening the search does)", async () => {
+    const waiting = await joinQuickMatch(colyseus, { band: 3 });
+    const visitor = await colyseus.sdk.join("quick_match", { band: 3 });
+    const log: Logged[] = [];
+    visitor.onMessage("match_found", (data: any) => log.push({ type: "match_found", data }));
+
+    await waitFor(waiting.log, "match_found");
+    await waitFor(log, "match_found");
+    assert.strictEqual(visitor.roomId, waiting.room.roomId);
+  });
+
+  it("does not put a player in a room when no room of that band is waiting (join, not create)", async () => {
+    await joinQuickMatch(colyseus, { band: 1 });
+    await assert.rejects(() => colyseus.sdk.join("quick_match", { band: 6 }));
   });
 });

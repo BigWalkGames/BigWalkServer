@@ -37,7 +37,9 @@ const server = defineServer({
    */
   rooms: {
     my_room: defineRoom(MyRoom),
-    quick_match: defineRoom(QuickMatchRoom),
+    // `band` is the player's skill band (see the Quick Match doc). Only players who ask for the same
+    // band are put in the same room, so the client decides who a player can be matched with.
+    quick_match: defineRoom(QuickMatchRoom).filterBy(["band"]),
     custom_game: defineRoom(CustomGameRoom),
     party: defineRoom(PartyRoom),
   },
