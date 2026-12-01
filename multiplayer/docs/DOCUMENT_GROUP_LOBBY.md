@@ -24,7 +24,7 @@ Server to client (new or changed; anything not listed is as in the other documen
 
 | Message | Data | Notes |
 |---|---|---|
-| `lobby` | `{ kind, code, host, maxPlayers, players: [{ id, ready, name, picture }] }` | `kind` is `"custom"` or `"party"`. `code` and `host` are `null` for a Party. A Party also has `minPlayers` and `startsInSeconds` (time left before the race starts, `null` while there are too few players). Sent on every change. |
+| `lobby` | `{ kind, code, host, maxPlayers, rematch, players: [{ id, ready, name, picture, color, pattern, accent }] }` | `rematch` is `true` once a match has finished in this Custom Game room. `kind` is `"custom"` or `"party"`. `code` and `host` are `null` for a Party. A Party also has `minPlayers` and `startsInSeconds` (time left before the race starts, `null` while there are too few players). Sent on every change. |
 | `match_found` | `{ players, profiles, words, countdownSeconds, durationSeconds }` | New: `profiles[sessionId] = { name, picture }` for every player. |
 | `opponent_progress` | `{ from, typed, correct, wordResults? }` | New: `from` (the sender's session id). Sent to everyone except the sender. |
 | `match_result` | `{ winner, results, ranking, durationSeconds }` | New: `ranking`, session ids best first (Net WPM, then accuracy). `winner` is the first one, or `null` when the top two are tied on both. `results` has an entry for everyone still in the race; players who left are not in it. |
@@ -35,7 +35,7 @@ Client to server (new):
 
 | Message | Data | Notes |
 |---|---|---|
-| `start` | `{}` | Custom Game, host only. Starts the match now, whoever is ready. Needs at least 2 players. Ignored otherwise. |
+| `start` | `{}` | Custom Game, host only. Starts the first match now, whoever is ready. Needs at least 2 players. Ignored once a match has finished in the room: a rematch starts only when everyone is ready. |
 | `set_max` | `{ maxPlayers }` | Custom Game, host only, in the lobby. Changes the player limit. It cannot go below the number of players already in, or above `CUSTOM_MAX_PLAYERS`. |
 
 Join options (all optional): `create("custom_game", { maxPlayers })` sets the limit at creation. Every join can send `picture` (and `name` when sign-in is off).

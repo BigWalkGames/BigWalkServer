@@ -163,6 +163,24 @@ describe("Group lobby", () => {
       assert.ok(colors.every((color: unknown) => typeof color === "string"));
     });
 
+    it("keeps each player's color locked while others join, ready up or leave", async () => {
+      const host = await createRoom({ maxPlayers: 5 }); // nobody asked for a color
+      const b = await joinRoom(host.code, {});
+      let lobby = await lobbyWhere(b.log, (l) => l.players.length === 2);
+      const [hostColor, bColor] = lobby.players.map((p: any) => p.color);
+      const c = await joinRoom(host.code, { member: true }); // a member with no color in mind
+      const d = await joinRoom(host.code, { color: hostColor }); // a guest asking for a color that is taken
+      lobby = await lobbyWhere(d.log, (l) => l.players.length === 4);
+      assert.deepStrictEqual(lobby.players.slice(0, 2).map((p: any) => p.color), [hostColor, bColor], "nobody who was here lost their color");
+      assert.strictEqual(new Set(lobby.players.map((p: any) => p.color)).size, 4);
+      host.room.send("ready", { ready: true });
+      b.room.send("ready", { ready: true });
+      await b.room.leave();
+      lobby = await lobbyWhere(host.log, (l) => l.players.length === 3);
+      assert.strictEqual(lobby.players[0].color, hostColor, "readying and leaving did not change anybody's color");
+      assert.ok(c && d);
+    });
+
     it("lets a player change their color in the lobby, but a guest can't take one somebody else has", async () => {
       const host = await createRoom({ maxPlayers: 3, color: "purple" });
       const b = await joinRoom(host.code, { color: "blue" });
@@ -378,6 +396,22 @@ describe("Group lobby", () => {
       } finally {
         if (old === undefined) delete process.env.MAX_CHARS_PER_SECOND; else process.env.MAX_CHARS_PER_SECOND = old;
       }
+    });
+
+    it("lets the host start the first match early, but a rematch only starts when everyone is ready", async () => {
+      const { host, others, all } = await startRace();
+      assert.strictEqual(last(host.log, "lobby").rematch, false, "the first match can be started by the host");
+      host.room.send("progress", { typed: 10, correct: 10 });
+      await Promise.all(all.map((p) => waitFor(p.log, "match_result")));
+      const lobby = await lobbyWhere(host.log, (l) => l.players.length === 3 && l.players.every((p: any) => !p.ready));
+      assert.strictEqual(lobby.rematch, true);
+      host.room.send("start"); // not allowed any more
+      host.room.send("ready", { ready: true });
+      others[0].room.send("ready", { ready: true });
+      await sleep(400);
+      assert.strictEqual(count(host.log, "match_found"), 1, "the host cannot start it with two of three ready");
+      others[1].room.send("ready", { ready: true });
+      await waitFor(host.log, "match_found", 4000, 2);
     });
 
     it("ends the race when everyone else has left", async () => {

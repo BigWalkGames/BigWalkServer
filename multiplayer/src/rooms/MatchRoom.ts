@@ -207,19 +207,26 @@ export abstract class MatchRoom extends Room {
   }
 
   /**
-   * Works out each player's color. Members come first: a member gets the color they asked for, and
-   * two members may have the same one (their patterns usually tell them apart, and the winner is
-   * shown at the top anyway). Guests then get the color they asked for if nobody has it, otherwise
-   * the first free one, so a guest never takes a color from a member. A room has at most 8 players
-   * and there are 8 colors.
+   * Works out each player's color, and keeps it: once a player has one it stays theirs for as long
+   * as they are in the room, whoever joins or readies (it is locked to them, not re-dealt). It only
+   * changes when the player picks another, or when a member who asked for that exact color
+   * arrives (members have priority, so a guest holding it is moved to a free one). Two members may
+   * have the same color (their patterns usually tell them apart, and the winner is shown at the top
+   * anyway). A room has at most 8 players and there are 8 colors.
    */
   private resolveColors() {
     const seats = [...this.profiles.values()];
     const used = new Set<string>();
     const free = () => PLAYER_COLOR_IDS.find((id) => !used.has(id)) ?? PLAYER_COLOR_IDS[0];
-    for (const seat of [...seats.filter((s) => s.member), ...seats.filter((s) => !s.member)]) {
-      const wanted = seat.wantedColor;
-      seat.color = seat.member ? (wanted ?? free()) : wanted && !used.has(wanted) ? wanted : free();
+    // Members who asked for a color get it first.
+    for (const seat of seats.filter((s) => s.member && s.wantedColor)) {
+      seat.color = seat.wantedColor!;
+      used.add(seat.color);
+    }
+    // Everyone else keeps what they have (or what they asked for) unless it is taken, in the order they joined.
+    for (const seat of seats.filter((s) => !(s.member && s.wantedColor))) {
+      const keep = seat.wantedColor ?? seat.color;
+      seat.color = keep && !used.has(keep) ? keep : free();
       used.add(seat.color);
     }
   }

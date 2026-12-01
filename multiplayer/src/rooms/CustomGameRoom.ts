@@ -29,7 +29,7 @@ import { generateUniqueCode, rememberClosedCode } from "./roomCodes.js";
  *
  * Messages the CLIENT sends:
  *   ready         { ready: boolean }                   defaults to true; false un-readies
- *   start         {}                                   host only: start now (needs 2 or more players)
+ *   start         {}                                   host only: start now (needs 2 or more players); only for the first match, a rematch starts when everyone is ready
  *   set_max       { maxPlayers }                       host only, in the lobby: change the player limit
  */
 export class CustomGameRoom extends MatchRoom {
@@ -39,6 +39,8 @@ export class CustomGameRoom extends MatchRoom {
   /** How many players the host allows (2 up to the cap). The room itself has seats for the cap. */
   private limit = 2;
   private hostId?: string;
+  /** Matches finished in this room. After the first, a match starts only when everyone is ready. */
+  private gamesPlayed = 0;
 
   messages = {
     progress: (client: Client, message: any) => this.handleProgress(client, message),
@@ -103,6 +105,7 @@ export class CustomGameRoom extends MatchRoom {
    * starts with new words. In a 1v1 room, if one of them leaves, the room closes as usual.
    */
   protected onMatchFinished() {
+    this.gamesPlayed += 1;
     this.readyIds.clear();
     this.phase = "waiting";
     this.applyLock();
@@ -181,9 +184,13 @@ export class CustomGameRoom extends MatchRoom {
     }
   }
 
-  /** The host starts the match without waiting for everyone to press Ready. */
+  /**
+   * The host starts the first match without waiting for everyone to press Ready. A rematch needs
+   * everyone to ready up again, so the host can't start it early.
+   */
   private handleStart(client: Client) {
     if (this.phase !== "waiting") return;
+    if (this.gamesPlayed > 0) return;
     if (client.sessionId !== this.hostId) return;
     if (this.clients.length < 2) return;
     this.idleTimer?.clear();
@@ -212,6 +219,7 @@ export class CustomGameRoom extends MatchRoom {
       code: this.roomCode,
       host: this.hostId ?? null,
       maxPlayers: this.limit,
+      rematch: this.gamesPlayed > 0,
       players: this.clients.map((c) => ({
         id: c.sessionId,
         ready: this.readyIds.has(c.sessionId),
