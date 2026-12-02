@@ -25,7 +25,7 @@ Server to client (new or changed; anything not listed is as in the other documen
 | Message | Data | Notes |
 |---|---|---|
 | `lobby` | `{ kind, code, host, maxPlayers, rematch, players: [{ id, ready, name, picture, color, pattern, accent }] }` | `rematch` is `true` once a match has finished in this Custom Game room. `kind` is `"custom"` or `"party"`. `code` and `host` are `null` for a Party. A Party also has `minPlayers` and `startsInSeconds` (time left before the race starts, `null` while there are too few players). Sent on every change. |
-| `match_found` | `{ players, profiles, words, countdownSeconds, durationSeconds }` | New: `profiles[sessionId] = { name, picture }` for every player. |
+| `match_found` | `{ players, profiles, words, countdownSeconds, durationSeconds, wordBank? }` | New: `profiles[sessionId] = { name, picture }` for every player. `words` is built from every player's weak bigrams, and `wordBank` is only sent with `WORD_BANK_DEBUG=true` (see `DOCUMENT_QUICK_MATCH.md` section 12). |
 | `opponent_progress` | `{ from, typed, correct, wordResults? }` | New: `from` (the sender's session id). Sent to everyone except the sender. |
 | `match_result` | `{ winner, results, ranking, durationSeconds }` | New: `ranking`, session ids best first (Net WPM, then accuracy). `winner` is the first one, or `null` when the top two are tied on both. `results` has an entry for everyone still in the race; players who left are not in it. |
 | `player_left` | `{ id }` | Group only. One player left during the countdown or race, or was kicked for an impossible typing speed (see below); the race goes on. |

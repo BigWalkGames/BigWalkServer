@@ -9,7 +9,7 @@ import type { ItemStats, PlayerData } from "../src/wordEngine/engine.js";
 import type { Word } from "../src/wordEngine/words.js";
 
 /**
- * P49: Quick Match word banks from both players' weak bigrams. Fakes stand in for Supabase.
+ * P49: match word banks from every player's weak bigrams. Fakes stand in for Supabase.
  */
 
 // ---------------------------------------------------------------- fixtures
@@ -22,6 +22,7 @@ const COMMON = [
 ];
 const CK = ["check", "black", "pick", "rock", "neck", "stick", "clock", "truck", "duck", "track"];
 const PL = ["play", "place", "plan", "plant", "apple", "simple", "people", "plus", "plate", "reply"];
+const SH = ["show", "shop", "ship", "shut", "shell", "fresh", "wish", "dash", "push", "shape"];
 
 function toWord(text: string, index: number): Word {
   const bigrams = [...text].slice(1).map((c, i) => text[i] + c);
@@ -32,10 +33,11 @@ function toWord(text: string, index: number): Word {
   };
 }
 
-const WORDS = [...COMMON, ...CK, ...PL].map(toWord);
+const WORDS = [...COMMON, ...CK, ...PL, ...SH].map(toWord);
 const IN_LIST = new Set(WORDS.map((w) => w.word));
 const hasCk = (word: string) => word.includes("ck");
 const hasPl = (word: string) => word.includes("pl");
+const hasSh = (word: string) => word.includes("sh");
 
 /** A player with enough samples on every bigram in the list, all typical except the slow ones. */
 function playerSlowOn(userId: string, ...slow: string[]): PlayerData {
@@ -48,7 +50,7 @@ function playerSlowOn(userId: string, ...slow: string[]): PlayerData {
   return { userId, netWpm: 70, netAccuracy: 0.9, bigramStats, keyStats: {} };
 }
 
-/** Stats by token: "a" is slow on ck, "b" on pl, "new" has none, "fail" can't be read. */
+/** Stats by token: "a" is slow on ck, "b" on pl, "c" on sh, "new" has none, "fail" can't be read. */
 function fakeSource(overrides: Partial<WordBankSource> = {}): WordBankSource {
   return {
     async fetchWords() {
@@ -57,6 +59,7 @@ function fakeSource(overrides: Partial<WordBankSource> = {}): WordBankSource {
     async fetchPlayer(userId, token) {
       if (token === "a") return playerSlowOn(userId, "ck");
       if (token === "b") return playerSlowOn(userId, "pl");
+      if (token === "c") return playerSlowOn(userId, "sh");
       if (token === "new") return { userId, netWpm: 0, netAccuracy: 0, bigramStats: {}, keyStats: {} };
       throw new Error("read failed");
     },
@@ -74,9 +77,11 @@ async function useSource(source: WordBankSource | null) {
 describe("Word bank (P49)", () => {
   after(() => setWordBankSource(null));
 
-  it("fixture: only the ck and pl words contain those bigrams", () => {
-    assert.strictEqual(COMMON.filter((w) => hasCk(w) || hasPl(w)).length, 0);
-    assert.strictEqual(CK.filter(hasPl).length + PL.filter(hasCk).length, 0);
+  it("fixture: only the ck, pl and sh words contain those bigrams", () => {
+    const groups = [[CK, hasCk], [PL, hasPl], [SH, hasSh]] as const;
+    for (const [words, has] of groups) {
+      assert.deepStrictEqual(WORDS.filter((w) => has(w.word)).map((w) => w.word), [...words]);
+    }
   });
 
   it("targets both players' weak bigrams in one bank", async () => {
@@ -142,6 +147,21 @@ describe("Word bank (P49)", () => {
     assert.ok(Math.abs(averaged.pl - debug.players[1].bigrams[0].weight / 2) < 0.001);
     assert.strictEqual(debug.targeted.length, 18);
     assert.ok(debug.targeted.every((w) => words.includes(w) && (hasCk(w) || hasPl(w))));
+  });
+
+  it("averages over every player in a group, and targets each one's weak bigrams", async () => {
+    await useSource(fakeSource());
+    const players = [playerSlowOn("a", "ck"), playerSlowOn("b", "pl"), playerSlowOn("c", "sh"), null];
+    const { words, debug } = matchWords(30, players);
+    // Four players: each weight is a quarter of the one player who is slow on it.
+    const averaged = Object.fromEntries(debug.averaged.map((b) => [b.bigram, b.weight]));
+    for (const [i, bigram] of ["ck", "pl", "sh"].entries()) {
+      assert.ok(Math.abs(averaged[bigram] - debug.players[i].bigrams[0].weight / 4) < 0.001, bigram);
+    }
+    assert.strictEqual(debug.players[3].mode, "no_data");
+    assert.strictEqual(debug.targeted.length, 18);
+    assert.ok(debug.targeted.every((w) => hasCk(w) || hasPl(w) || hasSh(w)));
+    for (const has of [hasCk, hasPl, hasSh]) assert.ok(words.filter(has).length >= 2, `${words}`);
   });
 
   it("reports why a player adds nothing", async () => {
@@ -313,5 +333,76 @@ describe("Quick Match word bank (P49)", () => {
     assert.deepStrictEqual(a.words, b.words);
     assert.strictEqual(a.words.length, 30);
     assert.ok(a.words.every((w: string) => IN_LIST.has(w)));
+  });
+});
+
+// ---------------------------------------------------------------- group rooms
+
+describe("Custom Game and Party word bank (P49)", () => {
+  let colyseus: ColyseusTestServer<typeof appConfig>;
+
+  before(async () => {
+    process.env.COUNTDOWN_SECONDS = "1";
+    process.env.MATCH_DURATION_SECONDS = "2";
+    process.env.RESULT_CLOSE_DELAY_MS = "200";
+    process.env.WORD_COUNT = "30";
+    process.env.WORD_BANK_DEBUG = "true";
+    process.env.PARTY_MAX_PLAYERS = "3";
+    process.env.PARTY_FULL_START_SECONDS = "0.3";
+    colyseus = await sharedServer();
+  });
+  beforeEach(async () => {
+    await colyseus.cleanup();
+    await useSource(fakeSource());
+  });
+  after(() => {
+    setWordBankSource(null);
+    delete process.env.WORD_BANK_DEBUG;
+    delete process.env.PARTY_MAX_PLAYERS;
+    delete process.env.PARTY_FULL_START_SECONDS;
+  });
+
+  /** Collects match_found for every room; resolves once all of them have it. */
+  async function matchFound(rooms: { sessionId: string; onMessage: Function }[]) {
+    const found: any[] = [];
+    for (const room of rooms) {
+      room.onMessage("*", () => {});
+      room.onMessage("match_found", (data: any) => found.push(data));
+    }
+    return async () => {
+      const start = Date.now();
+      while (found.length < rooms.length && Date.now() - start < 5000) await sleep(20);
+      assert.strictEqual(found.length, rooms.length, "everyone got match_found");
+      return found;
+    };
+  }
+
+  function assertGroupBank(found: any[], ids: string[]) {
+    for (const f of found) assert.deepStrictEqual(f.words, found[0].words, "same word bank");
+    const { words, wordBank } = found[0];
+    assert.strictEqual(words.length, 30);
+    assert.ok(words.every((w: string) => IN_LIST.has(w)), "words come from the word list");
+    for (const has of [hasCk, hasPl, hasSh]) assert.ok(words.filter(has).length >= 2, `${words}`);
+    assert.deepStrictEqual(
+      ids.map((id) => wordBank.players[id].bigrams.map((b: any) => b.bigram)),
+      [["ck"], ["pl"], ["sh"]],
+    );
+  }
+
+  it("Custom Game: one bank from every player's weak bigrams", async () => {
+    const host = await colyseus.sdk.create("custom_game", { token: "a", maxPlayers: 3 });
+    const b = await colyseus.sdk.joinById(host.roomId, { token: "b" });
+    const c = await colyseus.sdk.joinById(host.roomId, { token: "c" });
+    const wait = await matchFound([host, b, c]);
+    host.send("start");
+    assertGroupBank(await wait(), [host.sessionId, b.sessionId, c.sessionId]);
+  });
+
+  it("Party: one bank from every player's weak bigrams", async () => {
+    const rooms = [];
+    for (const token of ["a", "b", "c"]) rooms.push(await colyseus.sdk.joinOrCreate("party", { token }));
+    assert.ok(rooms.every((r) => r.roomId === rooms[0].roomId), "all in one party");
+    const wait = await matchFound(rooms);
+    assertGroupBank(await wait(), rooms.map((r) => r.sessionId));
   });
 });

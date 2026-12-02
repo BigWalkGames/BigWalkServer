@@ -20,11 +20,6 @@ export class QuickMatchRoom extends MatchRoom {
     return true;
   }
 
-  /** P49: both players get one word bank built from their weak bigrams. */
-  protected usesWordEngine() {
-    return true;
-  }
-
   onCreate(options: any) {
     this.readSettings();
     console.log("quick match room", this.roomId, "created");

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { Room, Client } from "colyseus";
-import { pickWords } from "./words.js";
 import { loadPlayerStats, matchWords } from "../wordBank.js";
 import type { PlayerData } from "../wordEngine/engine.js";
 import { saveResult, type PlayerResult } from "../results.js";
@@ -20,7 +19,7 @@ import { cleanAccent, cleanColor, cleanPattern, PLAYER_COLOR_IDS, profileFor, ty
  *
  * Messages the SERVER sends once a match starts (the web client listens for these):
  *   match_found        { players, profiles, words, countdownSeconds, durationSeconds, wordBank? }
- *                      `wordBank` only with WORD_BANK_DEBUG=true (Quick Match): how the words were picked
+ *                      `wordBank` only with WORD_BANK_DEBUG=true: how the words were picked
  *                      `profiles[sessionId] = { name, picture, color, pattern, accent }` for every player
  *   countdown          { seconds }              3, 2, 1
  *   go                 { durationSeconds }      start typing now
@@ -127,8 +126,8 @@ const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 /**
- * What onAuth returns: the verified user plus what other players see of them, and (rooms that
- * use the word engine only) their word engine stats, null when there are none (see wordBank.ts).
+ * What onAuth returns: the verified user plus what other players see of them, and their word
+ * engine stats, null when there are none (see wordBank.ts).
  */
 export type RoomAuth = AuthUser & { profile: ProfileClaim; wordStats: PlayerData | null };
 
@@ -260,16 +259,8 @@ export abstract class MatchRoom extends Room {
   async onAuth(client: Client, options: any): Promise<RoomAuth> {
     const user = await authenticate(options?.token);
     // Read now, while the token is at hand, so the stats are ready the moment the match starts.
-    const wordStats = this.usesWordEngine() ? await loadPlayerStats(user.id, options?.token) : null;
+    const wordStats = await loadPlayerStats(user.id, options?.token);
     return { ...user, profile: profileFor(user, options), wordStats };
-  }
-
-  /**
-   * P49: rooms that build the word bank from the players' weak bigrams (Quick Match). The others
-   * use random words from the placeholder list.
-   */
-  protected usesWordEngine() {
-    return false;
   }
 
   /**
@@ -360,17 +351,13 @@ export abstract class MatchRoom extends Room {
 
     const { countdownSeconds, durationSeconds, wordCount, wordBankDebug } = this.config;
     const ids = this.clients.map((c) => c.sessionId);
-    let words: string[];
+    // P49: one bank for everyone, built from every player's weak bigrams.
+    const bank = matchWords(wordCount, this.clients.map((c) => (c.auth as RoomAuth | undefined)?.wordStats ?? null));
+    const words = bank.words;
     let wordBank: object | undefined;
-    if (this.usesWordEngine()) {
-      const bank = matchWords(wordCount, this.clients.map((c) => (c.auth as RoomAuth | undefined)?.wordStats ?? null));
-      words = bank.words;
-      if (wordBankDebug) {
-        const { players, ...rest } = bank.debug;
-        wordBank = { ...rest, players: Object.fromEntries(ids.map((id, i) => [id, players[i]])) };
-      }
-    } else {
-      words = pickWords(wordCount);
+    if (wordBankDebug) {
+      const { players, ...rest } = bank.debug;
+      wordBank = { ...rest, players: Object.fromEntries(ids.map((id, i) => [id, players[i]])) };
     }
     this.totalChars = words.join(" ").length;
     this.wordTotal = words.length;

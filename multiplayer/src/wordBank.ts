@@ -3,8 +3,8 @@ import type { Word } from "./wordEngine/words.js";
 import { pickWords } from "./rooms/words.js";
 
 /**
- * P49: Quick Match word banks built from both players' weak bigrams, so a race challenges
- * both players evenly. The word engine (`wordEngine/`, copied from the web repo) does the
+ * P49: match word banks built from every player's weak bigrams, so a race challenges
+ * everyone evenly. Used by Quick Match (1v1), Custom Game and Party (2 to 8 players). The word engine (`wordEngine/`, copied from the web repo) does the
  * picking; this file feeds it.
  *
  *  - The word list is loaded once, when a source is set, and kept in memory.
