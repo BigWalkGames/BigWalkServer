@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { Room, Client } from "colyseus";
 import { pickWords } from "./words.js";
+import { loadPlayerStats, matchWords } from "../wordBank.js";
+import type { PlayerData } from "../wordEngine/engine.js";
 import { saveResult, type PlayerResult } from "../results.js";
 import { authenticate, type AuthUser } from "../auth.js";
 import { cleanChatText } from "../chat/censor.js";
@@ -119,8 +121,11 @@ export function readConfig() {
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
-/** What onAuth returns: the verified user plus what other players see of them. */
-export type RoomAuth = AuthUser & { profile: ProfileClaim };
+/**
+ * What onAuth returns: the verified user plus what other players see of them, and (rooms that
+ * use the word engine only) their word engine stats, null when there are none (see wordBank.ts).
+ */
+export type RoomAuth = AuthUser & { profile: ProfileClaim; wordStats: PlayerData | null };
 
 /** What the room keeps for each player: what others see, plus facts only the server needs. */
 type Seat = PlayerProfile & { member: boolean; wantedColor: string | null };
@@ -249,7 +254,17 @@ export abstract class MatchRoom extends Room {
    */
   async onAuth(client: Client, options: any): Promise<RoomAuth> {
     const user = await authenticate(options?.token);
-    return { ...user, profile: profileFor(user, options) };
+    // Read now, while the token is at hand, so the stats are ready the moment the match starts.
+    const wordStats = this.usesWordEngine() ? await loadPlayerStats(user.id, options?.token) : null;
+    return { ...user, profile: profileFor(user, options), wordStats };
+  }
+
+  /**
+   * P49: rooms that build the word bank from the players' weak bigrams (Quick Match). The others
+   * use random words from the placeholder list.
+   */
+  protected usesWordEngine() {
+    return false;
   }
 
   /**
@@ -339,7 +354,9 @@ export abstract class MatchRoom extends Room {
     this.phase = "countdown";
 
     const { countdownSeconds, durationSeconds, wordCount } = this.config;
-    const words = pickWords(wordCount);
+    const words = this.usesWordEngine()
+      ? matchWords(wordCount, this.clients.map((c) => (c.auth as RoomAuth | undefined)?.wordStats ?? null))
+      : pickWords(wordCount);
     this.totalChars = words.join(" ").length;
     this.wordTotal = words.length;
 

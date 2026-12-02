@@ -12,6 +12,7 @@ All settings are environment variables, read on the server only, never from clie
 | `SUPABASE_URL` | (none) | Yes | Supabase project URL. Required when `REQUIRE_AUTH=true`; the server refuses to start without it. Tokens are checked against the project's public keys, so no secret key is needed. |
 | `SUPABASE_JWT_SECRET` | (none) | Yes | Only for legacy Supabase projects that sign tokens with a shared secret (HS256). Leave empty otherwise. |
 | `SUPABASE_SECRET_KEY` | (none) | Yes | Project secret key (`sb_secret_...`, or the legacy `service_role` key). With `REQUIRE_AUTH=true`, finished Quick Match and Custom Game results are saved to match history (`users.multiplayer_results`). Empty: results are only logged. Never put it in the web app. |
+| `SUPABASE_PUBLISHABLE_KEY` | (none) | Yes | Project publishable key (`sb_publishable_...`, the same one the web app uses). With `REQUIRE_AUTH=true`, Quick Match builds its word bank from both players' weak bigrams (P49): the server reads the `words` table with this key, and each player's stats with their own token. Empty: Quick Match uses random words from the placeholder list. |
 | `TRUST_PROXY` | `false` | Yes | `true` only when a reverse proxy in front of the server sets `X-Forwarded-For`. Room-code lookups are then rate limited per caller instead of all callers sharing one limit. Turning it on without a proxy lets anyone dodge the rate limit. |
 | `MONITOR_USER` / `MONITOR_PASSWORD` | (none) | Yes | Login for `/monitor` in production. If either is empty, `/monitor` is off. |
 
