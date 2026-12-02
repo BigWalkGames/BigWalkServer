@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Room, Client } from "colyseus";
-import { pickWords } from "./words.js";
+import { loadPlayerStats, matchWords } from "../wordBank.js";
+import type { PlayerData } from "../wordEngine/engine.js";
 import { saveResult, type PlayerResult } from "../results.js";
 import { authenticate, type AuthUser } from "../auth.js";
 import { cleanChatText } from "../chat/censor.js";
@@ -17,7 +18,8 @@ import { cleanAccent, cleanColor, cleanPattern, PLAYER_COLOR_IDS, profileFor, ty
  * Game and Party rooms can hold more players (see DOCUMENT_GROUP_LOBBY.md).
  *
  * Messages the SERVER sends once a match starts (the web client listens for these):
- *   match_found        { players, profiles, words, countdownSeconds, durationSeconds }
+ *   match_found        { players, profiles, words, countdownSeconds, durationSeconds, wordBank? }
+ *                      `wordBank` only with WORD_BANK_DEBUG=true: how the words were picked
  *                      `profiles[sessionId] = { name, picture, color, pattern, accent }` for every player
  *   countdown          { seconds }              3, 2, 1
  *   go                 { durationSeconds }      start typing now
@@ -90,6 +92,10 @@ export function readConfig() {
     countdownSeconds: Math.floor(num("COUNTDOWN_SECONDS", 3)),
     durationSeconds: num("MATCH_DURATION_SECONDS", 30),
     wordCount: Math.floor(num("WORD_COUNT", 100)),
+    // P49 testing: send how the word bank was built (every player's target bigrams) with
+    // match_found, for the client's debug overlay. Off on the live server: it shows each player
+    // the other's weak bigrams.
+    wordBankDebug: process.env.WORD_BANK_DEBUG === "true",
     // Fastest plausible typing speed. 25 chars/second is about 300 WPM.
     maxCharsPerSecond: num("MAX_CHARS_PER_SECOND", 18),
     // Delay before the room closes after results, so both clients receive them.
@@ -119,8 +125,11 @@ export function readConfig() {
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
-/** What onAuth returns: the verified user plus what other players see of them. */
-export type RoomAuth = AuthUser & { profile: ProfileClaim };
+/**
+ * What onAuth returns: the verified user plus what other players see of them, and their word
+ * engine stats, null when there are none (see wordBank.ts).
+ */
+export type RoomAuth = AuthUser & { profile: ProfileClaim; wordStats: PlayerData | null };
 
 /** What the room keeps for each player: what others see, plus facts only the server needs. */
 type Seat = PlayerProfile & { member: boolean; wantedColor: string | null };
@@ -249,7 +258,9 @@ export abstract class MatchRoom extends Room {
    */
   async onAuth(client: Client, options: any): Promise<RoomAuth> {
     const user = await authenticate(options?.token);
-    return { ...user, profile: profileFor(user, options) };
+    // Read now, while the token is at hand, so the stats are ready the moment the match starts.
+    const wordStats = await loadPlayerStats(user.id, options?.token);
+    return { ...user, profile: profileFor(user, options), wordStats };
   }
 
   /**
@@ -338,12 +349,19 @@ export abstract class MatchRoom extends Room {
     this.chatOpen = false;
     this.phase = "countdown";
 
-    const { countdownSeconds, durationSeconds, wordCount } = this.config;
-    const words = pickWords(wordCount);
+    const { countdownSeconds, durationSeconds, wordCount, wordBankDebug } = this.config;
+    const ids = this.clients.map((c) => c.sessionId);
+    // P49: one bank for everyone, built from every player's weak bigrams.
+    const bank = matchWords(wordCount, this.clients.map((c) => (c.auth as RoomAuth | undefined)?.wordStats ?? null));
+    const words = bank.words;
+    let wordBank: object | undefined;
+    if (wordBankDebug) {
+      const { players, ...rest } = bank.debug;
+      wordBank = { ...rest, players: Object.fromEntries(ids.map((id, i) => [id, players[i]])) };
+    }
     this.totalChars = words.join(" ").length;
     this.wordTotal = words.length;
 
-    const ids = this.clients.map((c) => c.sessionId);
     for (const id of ids) {
       this.players.set(id, { typed: 0, correct: 0, errors: 0 });
     }
@@ -359,6 +377,7 @@ export abstract class MatchRoom extends Room {
       words,
       countdownSeconds,
       durationSeconds,
+      ...(wordBank ? { wordBank } : {}),
     });
 
     let remaining = countdownSeconds;
