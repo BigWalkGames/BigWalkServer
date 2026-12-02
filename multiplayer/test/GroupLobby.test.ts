@@ -13,7 +13,7 @@ import { forgetClosedCodesForTests, resetLookupLimitForTests, codeStatus } from 
 
 const EVENTS = [
   "lobby", "match_found", "countdown", "go", "opponent_progress", "match_result", "opponent_left",
-  "player_left", "no_opponent", "room_closed", "emote", "chat", "features",
+  "player_left", "no_opponent", "room_closed", "emote", "chat", "features", "kicked",
 ];
 
 type Logged = { type: string; data: any };
@@ -380,24 +380,39 @@ describe("Group lobby", () => {
       assert.ok(all.length === 3);
     });
 
-    it("drops a player who reports an impossible speed: the others see them gone and the race goes on", async () => {
+    it("kicks a player who reports an impossible speed: they are told why, the others see them leave and the race goes on", async () => {
       const old = process.env.MAX_CHARS_PER_SECOND;
       process.env.MAX_CHARS_PER_SECOND = "0"; // at most 10 characters in the first instant
       try {
         const { host, others, all } = await startRace();
         others[1].room.send("progress", { typed: 40, correct: 40 }); // inside the text, but impossibly fast
+        const kicked = await waitFor(others[1].log, "kicked");
+        assert.strictEqual(kicked.reason, "impossible_speed");
         const gone = await waitFor(host.log, "player_left");
         assert.strictEqual(gone.id, others[1].room.sessionId);
+        assert.strictEqual(count(host.log, "opponent_left"), 0, "the others are not told the match is over");
         assert.strictEqual(count(host.log, "match_result"), 0, "the race goes on without them");
-        others[1].room.send("progress", { typed: 6, correct: 6 }); // nothing more from them counts
-        await sleep(200);
-        assert.strictEqual(count(host.log, "opponent_progress"), 0);
         host.room.send("progress", { typed: 10, correct: 10 });
         const result = await waitFor(others[0].log, "match_result");
         assert.strictEqual(result.winner, host.room.sessionId);
-        assert.strictEqual(result.ranking.at(-1), others[1].room.sessionId, "they finish last");
-        assert.strictEqual(result.results[others[1].room.sessionId].wpm, 0);
+        assert.ok(!result.ranking.includes(others[1].room.sessionId), "no result for the cheater");
+        assert.strictEqual(count(others[1].log, "match_result"), 0, "and they are not sent one");
         assert.ok(all.length === 3);
+      } finally {
+        if (old === undefined) delete process.env.MAX_CHARS_PER_SECOND; else process.env.MAX_CHARS_PER_SECOND = old;
+      }
+    });
+
+    it("ends the match for the last player when the cheater was the only other player left", async () => {
+      const old = process.env.MAX_CHARS_PER_SECOND;
+      process.env.MAX_CHARS_PER_SECOND = "0";
+      try {
+        const { host, others } = await startRace();
+        await others[1].room.leave();
+        await waitFor(host.log, "player_left");
+        others[0].room.send("progress", { typed: 40, correct: 40 });
+        await waitFor(others[0].log, "kicked");
+        await waitFor(host.log, "opponent_left");
       } finally {
         if (old === undefined) delete process.env.MAX_CHARS_PER_SECOND; else process.env.MAX_CHARS_PER_SECOND = old;
       }

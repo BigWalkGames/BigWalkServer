@@ -28,7 +28,7 @@ Server to client (new or changed; anything not listed is as in the other documen
 | `match_found` | `{ players, profiles, words, countdownSeconds, durationSeconds }` | New: `profiles[sessionId] = { name, picture }` for every player. |
 | `opponent_progress` | `{ from, typed, correct, wordResults? }` | New: `from` (the sender's session id). Sent to everyone except the sender. |
 | `match_result` | `{ winner, results, ranking, durationSeconds }` | New: `ranking`, session ids best first (Net WPM, then accuracy). `winner` is the first one, or `null` when the top two are tied on both. `results` has an entry for everyone still in the race; players who left are not in it. |
-| `player_left` | `{ id }` | Group only. One player left during the countdown or race, or reported an impossible typing speed (see below); the race goes on. |
+| `player_left` | `{ id }` | Group only. One player left during the countdown or race, or was kicked for an impossible typing speed (see below); the race goes on. |
 | `opponent_left` | `{}` | 1v1: the opponent left. Group: **everyone else** has left, so the match ends with no result. |
 
 Client to server (new):
@@ -46,7 +46,7 @@ Join options (all optional): `create("custom_game", { maxPlayers })` sets the li
 - The host is the player who made the room. If the host leaves the lobby, the next player in the room becomes host.
 - **Limit of 2:** unchanged. If either player leaves the lobby, the room closes and the other player gets `opponent_left`.
 - **Limit above 2:** a player leaving the lobby does not close it. During the countdown or the race, a leaving player gets `player_left` for the others and is left out of the result. If only one player is left, the match ends (`opponent_left`, no result).
-- **Impossible typing speed:** progress faster than `MAX_CHARS_PER_SECOND` (default 25) forfeits the match for that player. In a 1v1 the match ends at once and the other player wins. In a group the others get `player_left` for them, nothing more from them counts, and they appear last in the result with 0 WPM and 0% accuracy; the race goes on for everyone else.
+- **Impossible typing speed:** progress faster than `MAX_CHARS_PER_SECOND` (default 25) forfeits the match for that player. In a 1v1 the match ends at once and the other player wins. In a group the cheater is sent `kicked` (`{ reason: "impossible_speed" }`) and disconnected. The others get `player_left` for them and the race goes on; the cheater has no entry in the result. If only one player is left, that player gets `opponent_left` and the match ends.
 - After the results the room goes back to its lobby (nobody ready) for a rematch with whoever is still in it.
 
 ## 4. Party rules

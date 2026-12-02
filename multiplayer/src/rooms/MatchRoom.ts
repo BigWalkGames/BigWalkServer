@@ -457,11 +457,16 @@ export abstract class MatchRoom extends Room {
     const maxPlausible = Math.floor(elapsedSeconds * this.config.maxCharsPerSecond) + 10;
     if (typed > maxPlausible) {
       // Faster than a human can type. Ignoring it would leave the others waiting while this player
-      // looks finished on their own screen, so they forfeit: a 1v1 ends now, and in a group the
-      // race goes on without them (the others see them as gone) and they finish last with no score.
+      // looks finished on their own screen. A 1v1 ends now with the cheater last. In a group the
+      // cheater is removed: told why, then disconnected, and onLeave does the rest (the others see
+      // them leave and carry on, or the match ends if only one player is left).
       this.forfeited.add(client.sessionId);
-      if (this.isGroup()) this.broadcast("player_left", { id: client.sessionId }, { except: client });
-      else this.finishMatch(true);
+      if (this.isGroup()) {
+        client.send("kicked", { reason: "impossible_speed" });
+        client.leave();
+      } else {
+        this.finishMatch(true);
+      }
       return;
     }
 
