@@ -1,4 +1,4 @@
-import { buildSharedWordBank, getFeedback, type PlayerData } from "./wordEngine/engine.js";
+import { buildSharedWordBank, computeBaselines, pickMode, targetWeight, type Mode, type PlayerData } from "./wordEngine/engine.js";
 import type { Word } from "./wordEngine/words.js";
 import { pickWords } from "./rooms/words.js";
 
@@ -66,34 +66,106 @@ export async function loadPlayerStats(userId: string, token: unknown): Promise<P
   }
 }
 
+/** A bigram and how strongly it pulls words into the bank (the engine's target weight). */
+export interface BigramTarget {
+  bigram: string;
+  weight: number;
+}
+
+/** What the engine targeted for one player. "no_data": no stats were read (no token, or a failed read). */
+export interface PlayerTargets {
+  mode: Mode | "no_data";
+  bigrams: BigramTarget[];
+}
+
+/**
+ * How a match's bank was built, for testing P49. Players are in the same order as the
+ * `players` argument of matchWords. "placeholder": the word list wasn't loaded, nothing was targeted.
+ */
+export interface WordBankDebug {
+  source: "engine" | "placeholder";
+  players: PlayerTargets[];
+  /** The players' mean target weight per bigram: what the bank was actually built from. */
+  averaged: BigramTarget[];
+  /** The words picked by the averaged weights (the rest are common words). */
+  targeted: string[];
+}
+
+export interface MatchBank {
+  words: string[];
+  debug: WordBankDebug;
+}
+
+/** Bigrams per list in the debug data, strongest first. */
+const DEBUG_BIGRAMS = 15;
+
 /**
  * The words for one match, the same for every player: the averaged bank when the word list
  * is loaded, otherwise random words from the placeholder list. `players` holds each player's
  * stats, or null when unknown.
  */
-export function matchWords(count: number, players: (PlayerData | null)[]): string[] {
-  if (!wordList) return pickWords(count);
+export function matchWords(count: number, players: (PlayerData | null)[]): MatchBank {
+  const targets = players.map(playerTargets);
+  const averaged = averageTargets(targets, players.length);
+  const placeholder = (): MatchBank => ({
+    words: pickWords(count),
+    debug: { source: "placeholder", players: targets.map(top), averaged: averaged.slice(0, DEBUG_BIGRAMS), targeted: [] },
+  });
+  if (!wordList) return placeholder();
   try {
     const bank = buildSharedWordBank(wordList, count, players);
-    logBank(bank.targeted, count, players);
-    return bank.words.map((w) => w.word);
+    const debug: WordBankDebug = {
+      source: "engine",
+      players: targets.map(top),
+      averaged: averaged.slice(0, DEBUG_BIGRAMS),
+      targeted: bank.targeted.map((w) => w.word),
+    };
+    logBank(debug, count);
+    return { words: bank.words.map((w) => w.word), debug };
   } catch (error) {
     console.error("word engine failed; this match uses random words", error);
-    return pickWords(count);
+    return placeholder();
   }
 }
 
 /**
- * One log line per match, for testing P49: each player's weakest bigrams (what the engine
- * reports for them) and the targeted words the bank picked. "none" = no data for that player.
+ * Every bigram the engine would target for this player, strongest first. Mirrors the rule in
+ * buildSharedWordBank: only a player in speed mode adds weight.
  */
-function logBank(targeted: Word[], count: number, players: (PlayerData | null)[]) {
-  const weakest = players.map((p) => {
-    const bigrams = p ? getFeedback(p).weakestBigrams.map((b) => b.bigram) : [];
-    return bigrams.length > 0 ? bigrams.join(" ") : "none";
-  });
+function playerTargets(player: PlayerData | null): PlayerTargets {
+  if (!player) return { mode: "no_data", bigrams: [] };
+  const baselines = computeBaselines(player);
+  const mode = pickMode(player, baselines);
+  if (mode !== "speed" || !baselines) return { mode, bigrams: [] };
+  const bigrams = Object.keys(player.bigramStats)
+    .map((bigram) => ({ bigram, weight: targetWeight(bigram, player, baselines) }))
+    .filter((t) => t.weight > 0)
+    .sort((a, b) => b.weight - a.weight);
+  return { mode, bigrams };
+}
+
+function averageTargets(targets: PlayerTargets[], playerCount: number): BigramTarget[] {
+  const sums = new Map<string, number>();
+  for (const t of targets) {
+    for (const { bigram, weight } of t.bigrams) sums.set(bigram, (sums.get(bigram) ?? 0) + weight);
+  }
+  return [...sums]
+    .map(([bigram, sum]) => ({ bigram, weight: sum / playerCount }))
+    .sort((a, b) => b.weight - a.weight);
+}
+
+const round = (n: number) => Math.round(n * 1000) / 1000;
+
+/** The strongest DEBUG_BIGRAMS, with weights rounded, so the message stays small. */
+function top(t: PlayerTargets): PlayerTargets {
+  return { mode: t.mode, bigrams: t.bigrams.slice(0, DEBUG_BIGRAMS).map((b) => ({ ...b, weight: round(b.weight) })) };
+}
+
+/** One log line per match, for testing P49: each player's target bigrams and the targeted words. */
+function logBank(debug: WordBankDebug, count: number) {
+  const players = debug.players.map((p) => (p.bigrams.length > 0 ? p.bigrams.map((b) => b.bigram).join(" ") : p.mode));
   console.log(
-    `word bank: ${targeted.length}/${count} targeted; weakest bigrams per player: [${weakest.join("] [")}];`,
-    `targeted words: ${targeted.map((w) => w.word).join(" ") || "-"}`,
+    `word bank: ${debug.targeted.length}/${count} targeted; target bigrams per player: [${players.join("] [")}];`,
+    `targeted words: ${debug.targeted.join(" ") || "-"}`,
   );
 }

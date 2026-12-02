@@ -23,6 +23,7 @@ All settings are environment variables, read on the server only, never from clie
 | `QUICK_MATCH_WAIT_SECONDS` | 30 | Yes | How long a lone Quick Match player waits before `no_opponent` |
 | `MATCH_DURATION_SECONDS` | 30 | Yes | Race length |
 | `WORD_COUNT` | 100 | Yes | Words sent per match |
+| `WORD_BANK_DEBUG` | `false` | Yes | `true`: Quick Match's `match_found` also sends `wordBank`, how the word bank was built (P49), and the web client shows a red dot that opens a debug overlay. It shows each player the other's weak bigrams, so only turn it on for testing (the PR test server), never on the live server. |
 | `COUNTDOWN_SECONDS` | 3 | No | Countdown before the race |
 | `MAX_CHARS_PER_SECOND` | 18 | No | Plausibility limit on reported typing (about 216 WPM) |
 | `RESULT_CLOSE_DELAY_MS` | 1000 | No | Pause before a room closes, so both clients get the result |

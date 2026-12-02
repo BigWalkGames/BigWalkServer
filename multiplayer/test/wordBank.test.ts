@@ -81,7 +81,7 @@ describe("Word bank (P49)", () => {
 
   it("targets both players' weak bigrams in one bank", async () => {
     await useSource(fakeSource());
-    const bank = matchWords(30, [playerSlowOn("a", "ck"), playerSlowOn("b", "pl")]);
+    const bank = matchWords(30, [playerSlowOn("a", "ck"), playerSlowOn("b", "pl")]).words;
     assert.strictEqual(bank.length, 30);
     assert.strictEqual(new Set(bank).size, 30, "no repeats");
     assert.ok(bank.every((w) => IN_LIST.has(w)), "words come from the loaded list");
@@ -91,27 +91,27 @@ describe("Word bank (P49)", () => {
 
   it("targets only the other player's weak bigrams when one player has no data", async () => {
     await useSource(fakeSource());
-    const bank = matchWords(30, [playerSlowOn("a", "ck"), null]);
+    const bank = matchWords(30, [playerSlowOn("a", "ck"), null]).words;
     assert.deepStrictEqual(CK.filter((w) => !bank.includes(w)), [], "every ck word is in the bank");
   });
 
   it("uses common words from the list when neither player has data", async () => {
     await useSource(fakeSource());
-    const bank = matchWords(30, [null, null]);
+    const bank = matchWords(30, [null, null]).words;
     assert.strictEqual(bank.length, 30);
     assert.ok(bank.every((w) => IN_LIST.has(w)));
   });
 
   it("uses the placeholder words when the list could not be loaded", async () => {
     await useSource(fakeSource({ fetchWords: async () => { throw new Error("down"); } }));
-    const bank = matchWords(100, [playerSlowOn("a", "ck"), null]);
+    const bank = matchWords(100, [playerSlowOn("a", "ck"), null]).words;
     assert.strictEqual(bank.length, 100);
     assert.ok(bank.some((w) => !IN_LIST.has(w)), "placeholder words, not the list");
   });
 
   it("uses the placeholder words with no source", async () => {
     await useSource(null);
-    assert.strictEqual(matchWords(100, [null, null]).length, 100);
+    assert.strictEqual(matchWords(100, [null, null]).words.length, 100);
   });
 
   it("retries a failed word list when the next player's stats are read", async () => {
@@ -126,7 +126,39 @@ describe("Word bank (P49)", () => {
     await loadPlayerStats("user-a", "a");
     await loadWordList();
     assert.strictEqual(calls, 2);
-    assert.ok(matchWords(30, [null, null]).every((w) => IN_LIST.has(w)), "the list is loaded now");
+    assert.ok(matchWords(30, [null, null]).words.every((w) => IN_LIST.has(w)), "the list is loaded now");
+  });
+
+  it("reports each player's target bigrams, their average and the targeted words", async () => {
+    await useSource(fakeSource());
+    const { words, debug } = matchWords(30, [playerSlowOn("a", "ck"), playerSlowOn("b", "pl")]);
+    assert.strictEqual(debug.source, "engine");
+    assert.deepStrictEqual(debug.players.map((p) => p.mode), ["speed", "speed"]);
+    assert.deepStrictEqual(debug.players[0].bigrams.map((b) => b.bigram), ["ck"]);
+    assert.deepStrictEqual(debug.players[1].bigrams.map((b) => b.bigram), ["pl"]);
+    // The average halves each weight: the other player adds 0 for that bigram.
+    const averaged = Object.fromEntries(debug.averaged.map((b) => [b.bigram, b.weight]));
+    assert.ok(Math.abs(averaged.ck - debug.players[0].bigrams[0].weight / 2) < 0.001);
+    assert.ok(Math.abs(averaged.pl - debug.players[1].bigrams[0].weight / 2) < 0.001);
+    assert.strictEqual(debug.targeted.length, 18);
+    assert.ok(debug.targeted.every((w) => words.includes(w) && (hasCk(w) || hasPl(w))));
+  });
+
+  it("reports why a player adds nothing", async () => {
+    await useSource(fakeSource());
+    const newPlayer = { userId: "new", netWpm: 0, netAccuracy: 0, bigramStats: {}, keyStats: {} };
+    const { debug } = matchWords(30, [null, newPlayer]);
+    assert.deepStrictEqual(debug.players, [{ mode: "no_data", bigrams: [] }, { mode: "beginner", bigrams: [] }]);
+    assert.deepStrictEqual(debug.averaged, []);
+    assert.deepStrictEqual(debug.targeted, []);
+  });
+
+  it("reports the placeholder source when the list isn't loaded", async () => {
+    await useSource(null);
+    const { debug } = matchWords(30, [playerSlowOn("a", "ck"), null]);
+    assert.strictEqual(debug.source, "placeholder");
+    assert.deepStrictEqual(debug.targeted, []);
+    assert.deepStrictEqual(debug.players[0].bigrams.map((b) => b.bigram), ["ck"], "still shows what would be targeted");
   });
 
   it("reads stats only with a token, and counts a failed read as no data", async () => {
@@ -229,18 +261,41 @@ describe("Quick Match word bank (P49)", () => {
   });
   after(() => setWordBankSource(null));
 
+  afterEach(() => {
+    delete process.env.WORD_BANK_DEBUG;
+  });
+
   async function pair(tokenA: string, tokenB: string) {
     const found: any[] = [];
+    const sessionIds: string[] = [];
     for (const token of [tokenA, tokenB]) {
       const room = await colyseus.sdk.joinOrCreate("quick_match", { token, band: BAND });
+      sessionIds.push(room.sessionId);
       room.onMessage("*", () => {});
       room.onMessage("match_found", (data: any) => found.push(data));
     }
     const start = Date.now();
     while (found.length < 2 && Date.now() - start < 5000) await sleep(20);
     assert.strictEqual(found.length, 2, "both players got match_found");
-    return found;
+    return Object.assign(found, { sessionIds });
   }
+
+  it("sends how the bank was built only with WORD_BANK_DEBUG=true", async () => {
+    await useSource(fakeSource());
+    const [plain] = await pair("a", "b");
+    assert.strictEqual(plain.wordBank, undefined);
+
+    await colyseus.cleanup();
+    process.env.WORD_BANK_DEBUG = "true";
+    const found = await pair("a", "b");
+    const [idA, idB] = found.sessionIds;
+    const { wordBank } = found[0];
+    assert.deepStrictEqual(found[1].wordBank, wordBank, "both players get the same debug data");
+    assert.strictEqual(wordBank.source, "engine");
+    assert.deepStrictEqual(wordBank.players[idA].bigrams.map((b: any) => b.bigram), ["ck"]);
+    assert.deepStrictEqual(wordBank.players[idB].bigrams.map((b: any) => b.bigram), ["pl"]);
+    assert.ok(wordBank.targeted.every((w: string) => found[0].words.includes(w)));
+  });
 
   it("gives both players one bank built from both players' weak bigrams", async () => {
     await useSource(fakeSource());

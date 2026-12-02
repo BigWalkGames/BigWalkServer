@@ -19,7 +19,8 @@ import { cleanAccent, cleanColor, cleanPattern, PLAYER_COLOR_IDS, profileFor, ty
  * Game and Party rooms can hold more players (see DOCUMENT_GROUP_LOBBY.md).
  *
  * Messages the SERVER sends once a match starts (the web client listens for these):
- *   match_found        { players, profiles, words, countdownSeconds, durationSeconds }
+ *   match_found        { players, profiles, words, countdownSeconds, durationSeconds, wordBank? }
+ *                      `wordBank` only with WORD_BANK_DEBUG=true (Quick Match): how the words were picked
  *                      `profiles[sessionId] = { name, picture, color, pattern, accent }` for every player
  *   countdown          { seconds }              3, 2, 1
  *   go                 { durationSeconds }      start typing now
@@ -92,6 +93,10 @@ export function readConfig() {
     countdownSeconds: Math.floor(num("COUNTDOWN_SECONDS", 3)),
     durationSeconds: num("MATCH_DURATION_SECONDS", 30),
     wordCount: Math.floor(num("WORD_COUNT", 100)),
+    // P49 testing: send how the word bank was built (every player's target bigrams) with
+    // match_found, for the client's debug overlay. Off on the live server: it shows each player
+    // the other's weak bigrams.
+    wordBankDebug: process.env.WORD_BANK_DEBUG === "true",
     // Fastest plausible typing speed. 25 chars/second is about 300 WPM.
     maxCharsPerSecond: num("MAX_CHARS_PER_SECOND", 18),
     // Delay before the room closes after results, so both clients receive them.
@@ -353,14 +358,23 @@ export abstract class MatchRoom extends Room {
     this.chatOpen = false;
     this.phase = "countdown";
 
-    const { countdownSeconds, durationSeconds, wordCount } = this.config;
-    const words = this.usesWordEngine()
-      ? matchWords(wordCount, this.clients.map((c) => (c.auth as RoomAuth | undefined)?.wordStats ?? null))
-      : pickWords(wordCount);
+    const { countdownSeconds, durationSeconds, wordCount, wordBankDebug } = this.config;
+    const ids = this.clients.map((c) => c.sessionId);
+    let words: string[];
+    let wordBank: object | undefined;
+    if (this.usesWordEngine()) {
+      const bank = matchWords(wordCount, this.clients.map((c) => (c.auth as RoomAuth | undefined)?.wordStats ?? null));
+      words = bank.words;
+      if (wordBankDebug) {
+        const { players, ...rest } = bank.debug;
+        wordBank = { ...rest, players: Object.fromEntries(ids.map((id, i) => [id, players[i]])) };
+      }
+    } else {
+      words = pickWords(wordCount);
+    }
     this.totalChars = words.join(" ").length;
     this.wordTotal = words.length;
 
-    const ids = this.clients.map((c) => c.sessionId);
     for (const id of ids) {
       this.players.set(id, { typed: 0, correct: 0, errors: 0 });
     }
@@ -376,6 +390,7 @@ export abstract class MatchRoom extends Room {
       words,
       countdownSeconds,
       durationSeconds,
+      ...(wordBank ? { wordBank } : {}),
     });
 
     let remaining = countdownSeconds;

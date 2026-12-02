@@ -38,7 +38,7 @@ The server is the referee: it chooses the words, runs the clock, validates the n
 
 | Event | Data | When | What the client should do |
 |---|---|---|---|
-| `match_found` | `{ players, words, countdownSeconds, durationSeconds }` | Room is full | Show the words. `words` is identical for both players. `players` is both session ids. |
+| `match_found` | `{ players, words, countdownSeconds, durationSeconds, wordBank? }` | Room is full | Show the words. `words` is identical for both players. `players` is both session ids. `wordBank` is only sent with `WORD_BANK_DEBUG=true` (section 12). |
 | `countdown` | `{ seconds }` | 3, 2, 1 | Show the number. |
 | `go` | `{ durationSeconds }` | Race starts | Enable typing, start the timer display. |
 | `opponent_progress` | `{ typed, correct, wordResults? }` | While racing, only to the opponent | Update the opponent's progress display. `wordResults` has one letter per completed word, in order: `g` no mistakes, `r` had a mistake. It is optional and only used for the opponent's progress bar. The server accepts only `g` and `r`, at most one per word and never more than `typed`. |
@@ -256,4 +256,5 @@ Both players get one word bank that favors the letter pairs (bigrams) the two of
 - **No data:** a player with no token (sign-in off), no stats yet, too few samples, below the beginner speed, or whose read failed adds nothing. The bank then targets the other player's weak bigrams, or is common words only if neither has data.
 - **Fallbacks:** without the word list (no publishable key, sign-in off, or Supabase down) or if the engine throws, the match uses `pickWords()` from the placeholder list. A failed word list load is retried when the next player joins. None of this can stop a match from starting.
 - **Not built:** Quick Match keystrokes don't update the players' stats, and recently played words aren't tracked across matches. Custom Game and Party still use the placeholder list (`usesWordEngine()` in `MatchRoom` turns the engine on per room type).
+- **Debug overlay:** with `WORD_BANK_DEBUG=true`, `match_found` also has `wordBank: { source, players, averaged, targeted }`. `source` is `engine`, or `placeholder` without the word list. `players[sessionId]` is `{ mode, bigrams }`, where `mode` is `speed`, `cold_start`, `beginner` or `no_data` and `bigrams` is that player's strongest target bigrams with their weights. `averaged` is the players' mean weight per bigram, and `targeted` lists the words picked by it. The web client shows it in an overlay behind a red dot (`src/features/versus/WordBankDebug.tsx`). The server also logs one `word bank: ...` line per match, with or without the setting.
 - **Tests:** `test/wordBank.test.ts` covers the averaged bank, a player with no data, the fallbacks, the Supabase calls (with a fake `fetch`), and two real Quick Match rooms.
