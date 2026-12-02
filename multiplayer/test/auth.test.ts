@@ -21,8 +21,8 @@ describe("Authentication", () => {
   let privateKey: KeyLike;
   let otherKey: KeyLike;
 
-  const token = (opts: { key?: KeyLike; issuer?: string; audience?: string; expires?: string; sub?: string | null; anon?: boolean } = {}) => {
-    const jwt = new SignJWT({ is_anonymous: opts.anon ?? false })
+  const token = (opts: { key?: KeyLike; issuer?: string; audience?: string; expires?: string; sub?: string | null; anon?: boolean; username?: unknown } = {}) => {
+    const jwt = new SignJWT({ is_anonymous: opts.anon ?? false, ...(opts.username !== undefined ? { user_metadata: { username: opts.username } } : {}) })
       .setProtectedHeader({ alg: "ES256" })
       .setIssuer(opts.issuer ?? ISSUER)
       .setAudience(opts.audience ?? "authenticated")
@@ -58,6 +58,13 @@ describe("Authentication", () => {
   it("accepts a valid token and reports guest accounts", async () => {
     assert.deepStrictEqual(await authenticate(await token()), { id: "user-1", anonymous: false });
     assert.deepStrictEqual(await authenticate(await token({ anon: true, sub: "guest-9" })), { id: "guest-9", anonymous: true });
+  });
+
+  it("reads the username from the signed token, and only when it is a valid one", async () => {
+    assert.strictEqual((await authenticate(await token({ username: "Matt_01" }))).username, "Matt_01");
+    for (const bad of ["ab", "has space", "x".repeat(21), "<script>", 42, null]) {
+      assert.strictEqual((await authenticate(await token({ username: bad }))).username, undefined, `accepted ${String(bad)}`);
+    }
   });
 
   it("rejects missing, malformed, forged, expired and wrongly-issued tokens", async () => {

@@ -9,10 +9,13 @@ import {
 } from "colyseus";
 import { QuickMatchRoom } from "./rooms/QuickMatchRoom.js";
 import { CustomGameRoom } from "./rooms/CustomGameRoom.js";
+import { PartyRoom } from "./rooms/PartyRoom.js";
 import { allowLookup, codeStatus } from "./rooms/roomCodes.js";
 import { assertAuthConfig, authRequired } from "./auth.js";
 import { setResultSink } from "./results.js";
 import { supabaseResultSink } from "./supabaseResultSink.js";
+import { setWordBankSource } from "./wordBank.js";
+import { supabaseWordBankSource } from "./supabaseWordBank.js";
 
 // Refuse to start with auth turned on but not configured (fail closed).
 assertAuthConfig();
@@ -22,6 +25,14 @@ if (authRequired() && process.env.SUPABASE_SECRET_KEY) {
   setResultSink(supabaseResultSink(process.env.SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY));
 } else if (authRequired()) {
   console.warn("SUPABASE_SECRET_KEY is not set: finished matches are only logged, not saved");
+}
+
+// P49: Quick Match word banks from both players' weak bigrams. Player stats are read with each
+// player's own token, so this needs auth on too. Without it, Quick Match uses random words.
+if (authRequired() && process.env.SUPABASE_PUBLISHABLE_KEY) {
+  setWordBankSource(supabaseWordBankSource(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY));
+} else if (authRequired()) {
+  console.warn("SUPABASE_PUBLISHABLE_KEY is not set: Quick Match uses random words");
 }
 
 /**
@@ -36,8 +47,11 @@ const server = defineServer({
    */
   rooms: {
     my_room: defineRoom(MyRoom),
-    quick_match: defineRoom(QuickMatchRoom),
+    // `band` is the player's skill band (see the Quick Match doc). Only players who ask for the same
+    // band are put in the same room, so the client decides who a player can be matched with.
+    quick_match: defineRoom(QuickMatchRoom).filterBy(["band"]),
     custom_game: defineRoom(CustomGameRoom),
+    party: defineRoom(PartyRoom),
   },
 
   /**

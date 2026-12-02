@@ -15,6 +15,11 @@ export class QuickMatchRoom extends MatchRoom {
   protected readonly mode = "quick_match" as const;
   private waitTimer?: Timer;
 
+  /** A 1v1 shows each player's chosen color and pattern too (picked on the Account page; no lobby to change it in). */
+  protected usesColors() {
+    return true;
+  }
+
   onCreate(options: any) {
     this.readSettings();
     console.log("quick match room", this.roomId, "created");
@@ -28,9 +33,8 @@ export class QuickMatchRoom extends MatchRoom {
     }, this.config.waitSeconds * 1000);
   }
 
-  onJoin(client: Client, options: any) {
+  protected onPlayerJoin(client: Client, options: any) {
     console.log(client.sessionId, "joined!", `(${this.clients.length}/2)`);
-    this.announceFeatures(client);
     if (this.phase === "waiting" && this.clients.length === 2) {
       this.waitTimer?.clear();
       this.startMatch();
