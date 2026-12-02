@@ -91,7 +91,7 @@ export function readConfig() {
     durationSeconds: num("MATCH_DURATION_SECONDS", 30),
     wordCount: Math.floor(num("WORD_COUNT", 100)),
     // Fastest plausible typing speed. 25 chars/second is about 300 WPM.
-    maxCharsPerSecond: num("MAX_CHARS_PER_SECOND", 25),
+    maxCharsPerSecond: num("MAX_CHARS_PER_SECOND", 18),
     // Delay before the room closes after results, so both clients receive them.
     closeDelayMs: num("RESULT_CLOSE_DELAY_MS", 1000),
     // Custom Game: how long a lobby can sit without starting a match before it closes.

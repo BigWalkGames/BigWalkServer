@@ -46,7 +46,7 @@ Join options (all optional): `create("custom_game", { maxPlayers })` sets the li
 - The host is the player who made the room. If the host leaves the lobby, the next player in the room becomes host.
 - **Limit of 2:** unchanged. If either player leaves the lobby, the room closes and the other player gets `opponent_left`.
 - **Limit above 2:** a player leaving the lobby does not close it. During the countdown or the race, a leaving player gets `player_left` for the others and is left out of the result. If only one player is left, the match ends (`opponent_left`, no result).
-- **Impossible typing speed:** progress faster than `MAX_CHARS_PER_SECOND` (default 25) forfeits the match for that player. In a 1v1 the match ends at once and the other player wins. In a group the cheater is sent `kicked` (`{ reason: "impossible_speed" }`) and disconnected. The others get `player_left` for them and the race goes on; the cheater has no entry in the result. If only one player is left, that player gets `opponent_left` and the match ends.
+- **Impossible typing speed:** progress faster than `MAX_CHARS_PER_SECOND` (default 18, about 216 WPM) forfeits the match for that player. In a 1v1 the match ends at once and the other player wins. In a group the cheater is sent `kicked` (`{ reason: "impossible_speed" }`) and disconnected. The others get `player_left` for them and the race goes on; the cheater has no entry in the result. If only one player is left, that player gets `opponent_left` and the match ends.
 - After the results the room goes back to its lobby (nobody ready) for a rematch with whoever is still in it.
 
 ## 4. Party rules

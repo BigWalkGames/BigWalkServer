@@ -156,7 +156,7 @@ Read when a room is created. Set them before `npm start`, for example `QUICK_MAT
 | `COUNTDOWN_SECONDS` | 3 | Countdown length |
 | `MATCH_DURATION_SECONDS` | 30 | Race length |
 | `WORD_COUNT` | 100 | Words sent per match |
-| `MAX_CHARS_PER_SECOND` | 25 | Plausibility limit (about 300 WPM) |
+| `MAX_CHARS_PER_SECOND` | 18 | Plausibility limit (about 216 WPM, plus a 10-character allowance at the start) |
 | `RESULT_CLOSE_DELAY_MS` | 1000 | Pause before closing when a player leaves (or the match is cut short) |
 | `POST_GAME_CHAT_SECONDS` | 120 | How long a Quick Match room stays open after the results for emotes |
 | `EMOTE_COOLDOWN_MS` | 500 | Least time between two emotes from the same player |

@@ -23,7 +23,7 @@ All settings are environment variables, read on the server only, never from clie
 | `MATCH_DURATION_SECONDS` | 30 | Yes | Race length |
 | `WORD_COUNT` | 100 | Yes | Words sent per match |
 | `COUNTDOWN_SECONDS` | 3 | No | Countdown before the race |
-| `MAX_CHARS_PER_SECOND` | 25 | No | Plausibility limit on reported typing (about 300 WPM) |
+| `MAX_CHARS_PER_SECOND` | 18 | No | Plausibility limit on reported typing (about 216 WPM) |
 | `RESULT_CLOSE_DELAY_MS` | 1000 | No | Pause before a room closes, so both clients get the result |
 | `POST_GAME_CHAT_SECONDS` | 120 | No | How long a Quick Match room stays open after the results so players can keep chatting (P43) |
 | `EMOTE_COOLDOWN_MS` | 500 | No | Least time between two emotes from the same player (P43) |
