@@ -18,6 +18,12 @@ export function supabaseResultSink(url: string, secretKey: string, fetchFn: type
 
   return {
     async save(summary: MatchSummary) {
+      // The database saves one row per player for a 1v1. Party matches and groups of three or
+      // more are only logged for now (see DOCUMENT_GROUP_LOBBY.md).
+      if (summary.mode === "party" || Object.keys(summary.results).length !== 2) {
+        console.log("match", summary.matchId, "not saved to history: group match");
+        return;
+      }
       const [a, b] = Object.keys(summary.results);
       const accountA = summary.accounts[a];
       const accountB = summary.accounts[b];

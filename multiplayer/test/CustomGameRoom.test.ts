@@ -182,7 +182,7 @@ describe("Custom Game", () => {
 
     host.room.send("progress", { typed: 8, correct: 7 });
     guest.room.send("progress", { typed: 5, correct: 5 });
-    assert.deepStrictEqual(await waitFor(guest.log, "opponent_progress"), { typed: 8, correct: 7 });
+    assert.deepStrictEqual(await waitFor(guest.log, "opponent_progress"), { from: host.room.sessionId, typed: 8, correct: 7 });
 
     const a = await waitFor(host.log, "match_result");
     const b = await waitFor(guest.log, "match_result");
@@ -264,9 +264,9 @@ describe("Custom Game", () => {
 
   it("tells each player the server can do typed chat (P43)", async () => {
     const host = await createRoom();
-    assert.deepStrictEqual(await waitFor(host.log, "features"), { chat: true });
+    assert.deepStrictEqual(await waitFor(host.log, "features"), { chat: true, color: true });
     const guest = await joinRoom(host.code);
-    assert.deepStrictEqual(await waitFor(guest.log, "features"), { chat: true });
+    assert.deepStrictEqual(await waitFor(guest.log, "features"), { chat: true, color: true });
   });
 
   it("relays typed chat in the lobby with swearing, links and numbers hidden (P43)", async () => {

@@ -23,6 +23,7 @@ const EVENTS = [
   "emote",
   "chat",
   "features",
+  "kicked",
 ];
 
 type Logged = { type: string; data: any };
@@ -30,8 +31,8 @@ type Logged = { type: string; data: any };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Joins Quick Match and records every event the server sends. */
-async function joinQuickMatch(colyseus: ColyseusTestServer<any>) {
-  const room = await colyseus.sdk.joinOrCreate("quick_match");
+async function joinQuickMatch(colyseus: ColyseusTestServer<any>, options?: Record<string, unknown>) {
+  const room = await colyseus.sdk.joinOrCreate("quick_match", options);
   const log: Logged[] = [];
   for (const type of EVENTS) {
     room.onMessage(type, (data: any) => log.push({ type, data }));
@@ -97,9 +98,9 @@ describe("Quick Match", () => {
     b.room.send("progress", { typed: 5, correct: 5 });
 
     const seenByB = await waitFor(b.log, "opponent_progress");
-    assert.deepStrictEqual(seenByB, { typed: 8, correct: 7 });
+    assert.deepStrictEqual(seenByB, { from: a.room.sessionId, typed: 8, correct: 7 });
     const seenByA = await waitFor(a.log, "opponent_progress");
-    assert.deepStrictEqual(seenByA, { typed: 5, correct: 5 });
+    assert.deepStrictEqual(seenByA, { from: b.room.sessionId, typed: 5, correct: 5 });
     assert.strictEqual(count(a.log, "opponent_progress"), 1, "a never gets its own progress back");
 
     const resultA = await waitFor(a.log, "match_result");
@@ -173,7 +174,7 @@ describe("Quick Match", () => {
     await waitFor(b.log, "opponent_progress");
     await sleep(300);
     const progress = b.log.filter((e) => e.type === "opponent_progress").map((e) => e.data);
-    assert.deepStrictEqual(progress, [{ typed: 6, correct: 6 }]);
+    assert.deepStrictEqual(progress, [{ from: a.room.sessionId, typed: 6, correct: 6 }]);
   });
 
   it("calls it a draw when both players finish level", async () => {
@@ -207,7 +208,30 @@ describe("Quick Match", () => {
     await waitFor(b.log, "opponent_progress");
     await sleep(300);
     const progress = b.log.filter((e) => e.type === "opponent_progress").map((e) => e.data);
-    assert.deepStrictEqual(progress, [{ typed: 6, correct: 6 }]);
+    assert.deepStrictEqual(progress, [{ from: a.room.sessionId, typed: 6, correct: 6 }]);
+  });
+
+  it("ends a 1v1 right away when a player reports a speed no human can type, and that player forfeits", async () => {
+    const old = process.env.MAX_CHARS_PER_SECOND;
+    process.env.MAX_CHARS_PER_SECOND = "0"; // at most 10 characters in the first instant
+    try {
+      const a = await joinQuickMatch(colyseus);
+      const b = await joinQuickMatch(colyseus);
+      await waitFor(a.log, "go");
+      await waitFor(b.log, "go");
+
+      a.room.send("progress", { typed: 40, correct: 40 }); // inside the text, but impossibly fast
+      const result = await waitFor(b.log, "match_result");
+      assert.strictEqual(result.winner, b.room.sessionId);
+      assert.deepStrictEqual(result.ranking, [b.room.sessionId, a.room.sessionId]);
+      assert.strictEqual(result.results[a.room.sessionId].wpm, 0);
+      const kicked = await waitFor(a.log, "kicked");
+      assert.strictEqual(kicked.reason, "impossible_speed", "the cheater is told why");
+      await sleep(200);
+      assert.strictEqual(count(a.log, "match_result"), 0, "and gets no results screen");
+    } finally {
+      if (old === undefined) delete process.env.MAX_CHARS_PER_SECOND; else process.env.MAX_CHARS_PER_SECOND = old;
+    }
   });
 
   it("relays wordResults to the opponent and ignores invalid ones", async () => {
@@ -224,7 +248,7 @@ describe("Quick Match", () => {
     await waitFor(b.log, "opponent_progress");
     await sleep(300);
     const progress = b.log.filter((e) => e.type === "opponent_progress").map((e) => e.data);
-    assert.deepStrictEqual(progress, [{ typed: 6, correct: 5, wordResults: "gr" }]);
+    assert.deepStrictEqual(progress, [{ from: a.room.sessionId, typed: 6, correct: 5, wordResults: "gr" }]);
   });
 
   it("relays emotes to both players, and ignores ids that are not in the list, bad messages and spam (P43)", async () => {
@@ -299,7 +323,7 @@ describe("Quick Match", () => {
 
   it("tells a player the server can do typed chat, and relays typed chat only after the results (P43)", async () => {
     const a = await joinQuickMatch(colyseus);
-    assert.deepStrictEqual(await waitFor(a.log, "features"), { chat: true });
+    assert.deepStrictEqual(await waitFor(a.log, "features"), { chat: true, color: true });
     const b = await joinQuickMatch(colyseus);
     await waitFor(a.log, "countdown");
     a.room.send("chat", { text: "hi" }); // countdown
@@ -385,5 +409,34 @@ describe("Quick Match", () => {
     assert.notStrictEqual(c.room.roomId, a.room.roomId);
     await sleep(300);
     assert.strictEqual(count(c.log, "match_found"), 0, "c is still waiting for an opponent");
+  });
+
+  // Skill-based matchmaking: the client sends its skill `band`; only the same band shares a room.
+  it("pairs players who ask for the same skill band, and keeps different bands apart", async () => {
+    const a = await joinQuickMatch(colyseus, { band: 2 });
+    const far = await joinQuickMatch(colyseus, { band: 5 });
+    const b = await joinQuickMatch(colyseus, { band: 2 });
+
+    assert.strictEqual(a.room.roomId, b.room.roomId, "same band: same room");
+    assert.notStrictEqual(far.room.roomId, a.room.roomId, "other band: its own room");
+    await waitFor(a.log, "match_found");
+    await sleep(300);
+    assert.strictEqual(count(far.log, "match_found"), 0, "the other band keeps waiting");
+  });
+
+  it("lets a player step into a waiting room of a nearby band (what widening the search does)", async () => {
+    const waiting = await joinQuickMatch(colyseus, { band: 3 });
+    const visitor = await colyseus.sdk.join("quick_match", { band: 3 });
+    const log: Logged[] = [];
+    visitor.onMessage("match_found", (data: any) => log.push({ type: "match_found", data }));
+
+    await waitFor(waiting.log, "match_found");
+    await waitFor(log, "match_found");
+    assert.strictEqual(visitor.roomId, waiting.room.roomId);
+  });
+
+  it("does not put a player in a room when no room of that band is waiting (join, not create)", async () => {
+    await joinQuickMatch(colyseus, { band: 1 });
+    await assert.rejects(() => colyseus.sdk.join("quick_match", { band: 6 }));
   });
 });

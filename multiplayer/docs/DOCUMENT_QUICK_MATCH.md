@@ -22,6 +22,7 @@ Room name to join: `quick_match`.
 `waiting` -> `countdown` -> `racing` -> `finished`
 
 1. A player calls `joinOrCreate("quick_match")`. The first player waits. The second player fills the room (`maxClients = 2`) and the match starts. A third player automatically gets a new room.
+   Skill-based pairing (P47): the client adds `band` (a whole number, see section 11) to the join options, and the room name is filtered on it, so only players asking for the same `band` share a room. A client that sends no `band` (an older one) is only paired with others who send none.
 2. If nobody joins within the wait time, the server sends `no_opponent` and closes the room.
 3. The server sends `match_found` (same words for both), then `countdown` 3, 2, 1, then `go`.
 4. While racing, each client sends `progress`. The server checks it and passes it to the other player only.
@@ -155,7 +156,7 @@ Read when a room is created. Set them before `npm start`, for example `QUICK_MAT
 | `COUNTDOWN_SECONDS` | 3 | Countdown length |
 | `MATCH_DURATION_SECONDS` | 30 | Race length |
 | `WORD_COUNT` | 100 | Words sent per match |
-| `MAX_CHARS_PER_SECOND` | 25 | Plausibility limit (about 300 WPM) |
+| `MAX_CHARS_PER_SECOND` | 18 | Plausibility limit (about 216 WPM, plus a 10-character allowance at the start) |
 | `RESULT_CLOSE_DELAY_MS` | 1000 | Pause before closing when a player leaves (or the match is cut short) |
 | `POST_GAME_CHAT_SECONDS` | 120 | How long a Quick Match room stays open after the results for emotes |
 | `EMOTE_COOLDOWN_MS` | 500 | Least time between two emotes from the same player |
@@ -232,5 +233,14 @@ These test the server only. They do not test the browser, a real wifi drop, or t
 - A real wifi loss is noticed only after Colyseus's heartbeat times out, a few seconds. Tested with a closed socket, not a real wifi drop.
 - Not tested across two physical computers yet.
 - Players are not checked against Supabase login yet. Anyone who can reach the server can join.
-- A Quick Match rematch with the same opponent and skill-based pairing are not built. Play Again joins the queue fresh. (Custom Game has rematch.)
+- A Quick Match rematch with the same opponent is not built. Play Again joins the queue fresh. (Custom Game has rematch.)
 - A draw is `winner: null`. The stored `MultiplayerMatch.winner` is a Boolean, so draw handling needs a team decision.
+
+## 11. Skill-based matchmaking (P47)
+
+The server only keeps skill bands apart. The client works out the band and widens the search.
+
+- **Band:** `band = min(7, floor(effectiveWpm / 25))`. The WPM comes from the database function `sbmm_wpm()` (it answers for the signed-in player; see `db/words/functions.sql` in the client repo). No history (a guest, a new account) or any error counts as 40 WPM, so those players meet typical beginners.
+- **Server:** `quick_match` is registered with `filterBy(["band"])` (`src/app.config.ts`). Nothing else changed: the band is a matchmaking hint only. A wrong or made-up band can only change who a player is paired with, so the server does not check it.
+- **Widening (client):** the search starts in the player's band. Every 5 seconds without an opponent it leaves its room and looks one band further out: first it tries to join a room that is already waiting in the bands that far away (`client.join`, never creates), then it waits again in its own band. After 7 steps it accepts anyone. Players of very different skill therefore meet after about 15 seconds, and the 30 second wait limit (`QUICK_MATCH_WAIT_SECONDS`) is still the longest anyone waits.
+- **Tests:** `test/QuickMatchRoom.test.ts` covers same band pairing, different bands staying apart, and `join` into a waiting room.
