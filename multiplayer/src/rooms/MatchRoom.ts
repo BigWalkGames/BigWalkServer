@@ -457,16 +457,13 @@ export abstract class MatchRoom extends Room {
     const maxPlausible = Math.floor(elapsedSeconds * this.config.maxCharsPerSecond) + 10;
     if (typed > maxPlausible) {
       // Faster than a human can type. Ignoring it would leave the others waiting while this player
-      // looks finished on their own screen. A 1v1 ends now with the cheater last. In a group the
-      // cheater is removed: told why, then disconnected, and onLeave does the rest (the others see
+      // looks finished on their own screen. Either way the cheater is told why (`kicked`). A 1v1 ends now and the
+      // other player wins. In a group the cheater is disconnected, and onLeave does the rest (the others see
       // them leave and carry on, or the match ends if only one player is left).
       this.forfeited.add(client.sessionId);
-      if (this.isGroup()) {
-        client.send("kicked", { reason: "impossible_speed" });
-        client.leave();
-      } else {
-        this.finishMatch(true);
-      }
+      client.send("kicked", { reason: "impossible_speed" });
+      if (this.isGroup()) client.leave();
+      else this.finishMatch(true); // the other player wins; the cheater gets no results screen
       return;
     }
 
@@ -547,7 +544,9 @@ export abstract class MatchRoom extends Room {
     }
 
     const reported = Math.round(seconds * 10) / 10;
-    this.broadcast("match_result", { winner, results, ranking, durationSeconds: reported });
+    // A player who was kicked for cheating already has their own screen: no results for them.
+    const kicked = this.clients.filter((c) => this.forfeited.has(c.sessionId));
+    this.broadcast("match_result", { winner, results, ranking, durationSeconds: reported }, { except: kicked });
     void saveResult({
       matchId: this.matchId,
       mode: this.mode,

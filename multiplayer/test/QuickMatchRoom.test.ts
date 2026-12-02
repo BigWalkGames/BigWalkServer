@@ -23,6 +23,7 @@ const EVENTS = [
   "emote",
   "chat",
   "features",
+  "kicked",
 ];
 
 type Logged = { type: string; data: any };
@@ -224,6 +225,10 @@ describe("Quick Match", () => {
       assert.strictEqual(result.winner, b.room.sessionId);
       assert.deepStrictEqual(result.ranking, [b.room.sessionId, a.room.sessionId]);
       assert.strictEqual(result.results[a.room.sessionId].wpm, 0);
+      const kicked = await waitFor(a.log, "kicked");
+      assert.strictEqual(kicked.reason, "impossible_speed", "the cheater is told why");
+      await sleep(200);
+      assert.strictEqual(count(a.log, "match_result"), 0, "and gets no results screen");
     } finally {
       if (old === undefined) delete process.env.MAX_CHARS_PER_SECOND; else process.env.MAX_CHARS_PER_SECOND = old;
     }
