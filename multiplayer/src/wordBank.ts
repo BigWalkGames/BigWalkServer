@@ -1,4 +1,4 @@
-import { buildSharedWordBank, type PlayerData } from "./wordEngine/engine.js";
+import { buildSharedWordBank, getFeedback, type PlayerData } from "./wordEngine/engine.js";
 import type { Word } from "./wordEngine/words.js";
 import { pickWords } from "./rooms/words.js";
 
@@ -74,9 +74,26 @@ export async function loadPlayerStats(userId: string, token: unknown): Promise<P
 export function matchWords(count: number, players: (PlayerData | null)[]): string[] {
   if (!wordList) return pickWords(count);
   try {
-    return buildSharedWordBank(wordList, count, players).words.map((w) => w.word);
+    const bank = buildSharedWordBank(wordList, count, players);
+    logBank(bank.targeted, count, players);
+    return bank.words.map((w) => w.word);
   } catch (error) {
     console.error("word engine failed; this match uses random words", error);
     return pickWords(count);
   }
+}
+
+/**
+ * One log line per match, for testing P49: each player's weakest bigrams (what the engine
+ * reports for them) and the targeted words the bank picked. "none" = no data for that player.
+ */
+function logBank(targeted: Word[], count: number, players: (PlayerData | null)[]) {
+  const weakest = players.map((p) => {
+    const bigrams = p ? getFeedback(p).weakestBigrams.map((b) => b.bigram) : [];
+    return bigrams.length > 0 ? bigrams.join(" ") : "none";
+  });
+  console.log(
+    `word bank: ${targeted.length}/${count} targeted; weakest bigrams per player: [${weakest.join("] [")}];`,
+    `targeted words: ${targeted.map((w) => w.word).join(" ") || "-"}`,
+  );
 }
